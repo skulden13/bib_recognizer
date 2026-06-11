@@ -43,6 +43,8 @@ Index a photo directory:
 python3 scripts/detect_bibs.py index ./photos --out ./output
 ```
 
+Indexing shows an in-place console progress bar with processed photo count, percent complete, detected-photo count, and current file.
+
 By default, photos are resized to a maximum side length of `1200` pixels before OCR. For faster indexing, also focus on the lower-body area:
 
 ```bash

@@ -130,12 +130,13 @@ def iter_images(root: Path, recursive: bool) -> Iterable[Path]:
 
 
 def load_runtime_dependencies() -> bool:
-    global cv2, np, pytesseract
+    global cv2, np, pytesseract, tqdm
 
     try:
         import cv2
         import numpy as np
         import pytesseract
+        from tqdm import tqdm
     except ImportError as exc:
         print(
             f"Missing Python dependency: {exc.name}. Install dependencies with "
@@ -638,19 +639,26 @@ def run_index(args: argparse.Namespace) -> int:
         return 1
 
     results: list[PhotoResult] = []
-    for index, image_path in enumerate(image_paths, start=1):
-        print(f"[{index}/{len(image_paths)}] {image_path.relative_to(photos_dir)}")
-        results.append(
-            process_photo(
-                image_path,
-                photos_dir,
-                args.min_digits,
-                args.max_digits,
-                debug_dir,
-                args.max_side,
-                args.roi,
-                args.max_candidates,
-            )
+    found_count = 0
+    progress = tqdm(image_paths, desc="Indexing photos", unit="photo")
+    for image_path in progress:
+        result = process_photo(
+            image_path,
+            photos_dir,
+            args.min_digits,
+            args.max_digits,
+            debug_dir,
+            args.max_side,
+            args.roi,
+            args.max_candidates,
+        )
+        results.append(result)
+        if result.bibs:
+            found_count += 1
+        progress.set_postfix(
+            found=found_count,
+            current=str(image_path.relative_to(photos_dir)),
+            refresh=False,
         )
 
     write_outputs(results, out_dir)

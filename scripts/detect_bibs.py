@@ -65,6 +65,24 @@ def add_index_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
     parser.add_argument("--min-digits", type=int, default=2, help="Minimum bib length.")
     parser.add_argument("--max-digits", type=int, default=5, help="Maximum bib length.")
     parser.add_argument(
+        "--max-side",
+        type=int,
+        default=1200,
+        help="Resize each photo so its longest side is at most this many pixels before OCR.",
+    )
+    parser.add_argument(
+        "--roi",
+        choices=("full", "lower-body"),
+        default="full",
+        help="Region to scan. Use lower-body for faster bib-focused indexing.",
+    )
+    parser.add_argument(
+        "--max-candidates",
+        type=int,
+        default=14,
+        help="Maximum candidate crops to OCR per photo.",
+    )
+    parser.add_argument(
         "--recursive",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -129,7 +147,7 @@ def load_runtime_dependencies() -> bool:
     return True
 
 
-def resize_for_detection(image: np.ndarray, max_side: int = 1800) -> tuple[np.ndarray, float]:
+def resize_for_detection(image: np.ndarray, max_side: int = 1200) -> tuple[np.ndarray, float]:
     height, width = image.shape[:2]
     scale = min(1.0, max_side / max(height, width))
     if scale == 1.0:
@@ -139,7 +157,18 @@ def resize_for_detection(image: np.ndarray, max_side: int = 1800) -> tuple[np.nd
     return resized, scale
 
 
-def candidate_regions(image: np.ndarray) -> list[tuple[int, int, int, int]]:
+def prepare_scan_image(image: np.ndarray, roi: str = "full", max_side: int = 1200) -> np.ndarray:
+    if roi == "lower-body":
+        height = image.shape[0]
+        image = image[int(height * 0.20) :, :]
+
+    if max_side > 0:
+        image, _ = resize_for_detection(image, max_side)
+
+    return image
+
+
+def candidate_regions(image: np.ndarray, prefer_body: bool = False) -> list[tuple[int, int, int, int]]:
     """Find bright rectangular regions that often correspond to race bibs."""
     resized, scale = resize_for_detection(image)
     gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
@@ -180,7 +209,10 @@ def candidate_regions(image: np.ndarray) -> list[tuple[int, int, int, int]]:
         boxes.append((full_x, full_y, full_width, full_height))
 
     boxes.sort(key=lambda box: box[2] * box[3], reverse=True)
-    prioritized_boxes = digit_strip_regions(image) + boxes[:8] + body_fallback_regions(image)
+    if prefer_body:
+        prioritized_boxes = body_fallback_regions(image) + digit_strip_regions(image) + boxes[:4]
+    else:
+        prioritized_boxes = digit_strip_regions(image) + boxes[:8] + body_fallback_regions(image)
     return non_max_suppression(prioritized_boxes)[:14]
 
 
@@ -234,6 +266,18 @@ def digit_strip_regions(image: np.ndarray) -> list[tuple[int, int, int, int]]:
 def body_fallback_regions(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     height, width = image.shape[:2]
     regions = [
+        (0.36, 0.58, 0.14, 0.14),
+        (0.43, 0.58, 0.14, 0.14),
+        (0.50, 0.58, 0.14, 0.14),
+        (0.57, 0.58, 0.14, 0.14),
+        (0.36, 0.62, 0.14, 0.14),
+        (0.43, 0.62, 0.14, 0.14),
+        (0.50, 0.62, 0.14, 0.14),
+        (0.57, 0.62, 0.14, 0.14),
+        (0.36, 0.66, 0.14, 0.14),
+        (0.43, 0.66, 0.14, 0.14),
+        (0.50, 0.66, 0.14, 0.14),
+        (0.57, 0.66, 0.14, 0.14),
         (0.36, 0.74, 0.14, 0.14),
         (0.43, 0.74, 0.14, 0.14),
         (0.50, 0.74, 0.14, 0.14),
@@ -319,12 +363,20 @@ def detect_bibs(
     max_digits: int,
     debug_dir: Path | None,
     image_stem: str,
+    max_side: int = 1200,
+    roi: str = "full",
+    max_candidates: int = 14,
 ) -> list[BibCandidate]:
     candidates: list[BibCandidate] = []
     pattern = re.compile(rf"\d{{{min_digits},{max_digits}}}")
+    scan_image = prepare_scan_image(image, roi=roi, max_side=max_side)
 
-    for index, (x, y, width, height) in enumerate(candidate_regions(image)):
-        crop = image[y : y + height, x : x + width]
+    regions = candidate_regions(scan_image, prefer_body=roi == "lower-body")
+    if max_candidates > 0:
+        regions = regions[:max_candidates]
+
+    for index, (x, y, width, height) in enumerate(regions):
+        crop = scan_image[y : y + height, x : x + width]
         if crop.size == 0:
             continue
 
@@ -439,6 +491,9 @@ def process_photo(
     min_digits: int,
     max_digits: int,
     debug_dir: Path | None,
+    max_side: int,
+    roi: str,
+    max_candidates: int,
 ) -> PhotoResult:
     image = cv2.imread(str(path))
     relative_path = str(path.relative_to(photos_root))
@@ -446,7 +501,16 @@ def process_photo(
         return PhotoResult(path=relative_path, bibs=[], candidates=[], error="Unable to read image")
 
     try:
-        candidates = detect_bibs(image, min_digits, max_digits, debug_dir, path.stem)
+        candidates = detect_bibs(
+            image,
+            min_digits,
+            max_digits,
+            debug_dir,
+            path.stem,
+            max_side=max_side,
+            roi=roi,
+            max_candidates=max_candidates,
+        )
     except pytesseract.TesseractNotFoundError:
         raise
     except Exception as exc:  # Keep batch runs moving when one photo is malformed.
@@ -583,6 +647,9 @@ def run_index(args: argparse.Namespace) -> int:
                 args.min_digits,
                 args.max_digits,
                 debug_dir,
+                args.max_side,
+                args.roi,
+                args.max_candidates,
             )
         )
 

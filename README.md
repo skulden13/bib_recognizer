@@ -43,6 +43,19 @@ Index a photo directory:
 python3 scripts/detect_bibs.py index ./photos --out ./output
 ```
 
+By default, photos are resized to a maximum side length of `1200` pixels before OCR. For faster indexing, also focus on the lower-body area:
+
+```bash
+python3 scripts/detect_bibs.py index ./photos --out ./output --max-side 1200 --roi lower-body
+```
+
+`--max-side` controls the working image size before OCR. Increase it for harder photos where the bib is small; decrease it for faster indexing. `--roi lower-body` scans only the lower part of each photo, which is faster when bibs are usually on the runner's lower torso.
+You can also lower `--max-candidates` to OCR fewer candidate crops per photo, but setting it too low can miss bibs:
+
+```bash
+python3 scripts/detect_bibs.py index ./photos --out ./output --max-side 1200 --roi lower-body --max-candidates 10
+```
+
 Search indexed photos by bib number:
 
 ```bash

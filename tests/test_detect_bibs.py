@@ -31,6 +31,22 @@ class DetectBibsTest(unittest.TestCase):
 
         self.assertIn("128", {candidate.bib for candidate in candidates})
 
+    def test_detects_128_with_lower_body_scan(self) -> None:
+        image = detect_bibs.cv2.imread(str(FIXTURE))
+        self.assertIsNotNone(image)
+
+        candidates = detect_bibs.detect_bibs(
+            image,
+            min_digits=2,
+            max_digits=5,
+            debug_dir=None,
+            image_stem=FIXTURE.stem,
+            max_side=1200,
+            roi="lower-body",
+        )
+
+        self.assertIn("128", {candidate.bib for candidate in candidates})
+
 
 if __name__ == "__main__":
     unittest.main()

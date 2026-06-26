@@ -580,10 +580,11 @@ def copy_matches(
 
     used_destinations: set[Path] = set()
     for relative_path in relative_paths:
-        source = photos_root / relative_path if photos_root else Path(relative_path).expanduser()
-        source = source.resolve()
-        if not source.is_file():
-            missing.append(str(source))
+        source = resolve_photo_path(relative_path, photos_root)
+
+        
+        if source is None:
+            missing.append(str(unresolved_photo_path(relative_path, photos_root)))
             continue
 
         if photos_root:
@@ -596,6 +597,51 @@ def copy_matches(
         copied.append(str(target))
 
     return copied, missing
+
+
+def display_photo_path(relative_path: str, photos_root: Path | None) -> str:
+    resolved = resolve_photo_path(relative_path, photos_root)
+    if resolved:
+        # print('1 - ' + resolved)
+        return str(resolved)
+    resolved = str(unresolved_photo_path(relative_path, photos_root))
+    # print('2 - ' + resolved)
+    return resolved
+
+
+def unresolved_photo_path(relative_path: str, photos_root: Path | None) -> Path:
+    if photos_root:
+        return (photos_root / relative_path).resolve()
+    return Path(relative_path).expanduser().resolve()
+
+
+def resolve_photo_path(relative_path: str, photos_root: Path | None) -> Path | None:
+    exact_path = unresolved_photo_path(relative_path, photos_root)
+    if exact_path.is_file():
+        return exact_path
+
+    if photos_root is None or not photos_root.is_dir():
+        return None
+
+    relative = Path(relative_path)
+    matches = sorted(
+        candidate.resolve()
+        for candidate in photos_root.rglob(relative.name)
+        if candidate.is_file()
+    )
+    if not matches:
+        return None
+
+    relative_parts = relative.parts
+    for candidate in matches:
+        try:
+            candidate_parts = candidate.relative_to(photos_root).parts
+        except ValueError:
+            continue
+        if len(candidate_parts) >= len(relative_parts) and candidate_parts[-len(relative_parts) :] == relative_parts:
+            return candidate
+
+    return matches[0]
 
 
 def unique_destination(path: Path, used_destinations: set[Path]) -> Path:
@@ -695,7 +741,7 @@ def run_search(args: argparse.Namespace) -> int:
     relative_photos = sorted({path for paths in matches.values() for path in paths})
     photos_root = args.photos_dir.expanduser().resolve() if args.photos_dir else None
     photos = [
-        str((photos_root / path).resolve()) if photos_root else path
+        display_photo_path(path, photos_root) if photos_root else path
         for path in relative_photos
     ]
 

@@ -65,6 +65,7 @@ python3 scripts/detect_bibs.py search 123 --index ./output/by_bib.json --photos-
 ```
 
 `--photos-dir` should be the same source photo directory you used for indexing. It is used to resolve relative paths when copying matches.
+If the index only has filenames but the photos are nested in subfolders, search will also look recursively under `--photos-dir` for a matching filename.
 
 Copy found photos to the output folder:
 

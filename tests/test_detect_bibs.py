@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -46,6 +47,28 @@ class DetectBibsTest(unittest.TestCase):
         )
 
         self.assertIn("128", {candidate.bib for candidate in candidates})
+
+
+class SearchPathResolutionTest(unittest.TestCase):
+    def test_copy_matches_finds_basename_in_nested_photos_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            photos_root = root / "photos"
+            nested = photos_root / "runner" / "61K"
+            destination = root / "matches"
+            nested.mkdir(parents=True)
+            source = nested / "Ultrasumela_61K_126-2.jpg"
+            source.write_bytes(b"photo")
+
+            copied, missing = detect_bibs.copy_matches(
+                ["Ultrasumela_61K_126-2.jpg"],
+                photos_root,
+                destination,
+            )
+
+            self.assertEqual([], missing)
+            self.assertEqual([str(destination / "Ultrasumela_61K_126-2.jpg")], copied)
+            self.assertEqual(b"photo", (destination / "Ultrasumela_61K_126-2.jpg").read_bytes())
 
 
 if __name__ == "__main__":
